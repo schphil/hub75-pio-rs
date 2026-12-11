@@ -15,13 +15,15 @@ defmt = { version = "0.3", optional = true }
 defmt-rtt = { version = "0.4", optional = true }
 
 embedded-graphics = "0.8"
-rp-pac = "6.0.0"
-embassy-rp = { version = "0.3.0", features = ["rp2040", "unstable-pac", "time-driver", "critical-section-impl"] }
+embassy-rp = { version = "0.3.0", features = ["unstable-pac", "time-driver", "critical-section-impl"] }
 
 [patch.crates-io]
 embassy-rp = { git = "https://github.com/embassy-rs/embassy.git", rev = "a991cd6a8d4d8a306b225548f4ab31858d6a0535" }
 
 [features]
+default = ["rp2040"]
+rp2040 = ["embassy-rp/rp2040"]
+rp235xa = ["embassy-rp/rp235xa"]
 defmt = [
     "dep:defmt",
     "dep:defmt-rtt",

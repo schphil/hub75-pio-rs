@@ -31,11 +31,17 @@
 // TODO: organize these
 use core::convert::TryInto;
 use embassy_rp::dma::Channel;
+use embassy_rp::pac as rp_pac;
 use embassy_rp::peripherals;
 use embassy_rp::pio::{Config, Direction, FifoJoin, PioPin, ShiftDirection, StateMachine};
 use embedded_graphics::prelude::*;
 
 pub mod lut;
+
+#[cfg(all(feature = "rp2040", feature = "rp235xa"))]
+compile_error!("Select only one chip: rp2040 or rp235xa");
+#[cfg(not(any(feature = "rp2040", feature = "rp235xa")))]
+compile_error!("Select a chip: rp2040 or rp235xa");
 
 /// Framebuffer size in bytes
 #[doc(hidden)]
@@ -285,6 +291,13 @@ fn setup_pio_task_oe<'a>(
     sm.set_config(&cfg);
 }
 
+fn set_transfer_count(channel: &impl Channel, count: u32) {
+    #[cfg(feature = "rp2040")]
+    channel.regs().trans_count().write_value(count);
+    #[cfg(feature = "rp235xa")]
+    channel.regs().trans_count().write(|w| w.set_count(count));
+}
+
 impl<'a, CH1, const W: usize, const H: usize, const B: usize, C> Display<'a, CH1, W, H, B, C>
 where
     [(); fb_bytes(W, H, B)]: Sized,
@@ -355,7 +368,7 @@ where
         w.set_incr_read(true);
         w.set_incr_write(false);
         w.set_data_size(rp_pac::dma::vals::DataSize::SIZE_WORD);
-        w.set_treq_sel(rp_pac::dma::vals::TreqSel(0 * 8 + 0 as u8));
+        w.set_treq_sel(rp_pac::dma::vals::TreqSel::PIO0_TX0);
         w.set_irq_quiet(!benchmark);
         w.set_chain_to(fb_loop_ch.number());
         w.set_en(true);
@@ -363,10 +376,7 @@ where
         let rp_pac::dma::regs::CtrlTrig(w) = w;
         fb_ch.regs().al1_ctrl().write_value(w);
         fb_ch.regs().read_addr().write_value(buffer.fbptr[0] as u32);
-        fb_ch
-            .regs()
-            .trans_count()
-            .write_value((fb_bytes(W, H, B) / 4) as u32);
+        set_transfer_count(&fb_ch, (fb_bytes(W, H, B) / 4) as u32);
         fb_ch
             .regs()
             .write_addr()
@@ -387,7 +397,7 @@ where
             .regs()
             .read_addr()
             .write_value(buffer.fbptr.as_ptr() as u32);
-        fb_loop_ch.regs().trans_count().write_value(1 as u32);
+        set_transfer_count(&fb_loop_ch, 1);
         fb_loop_ch
             .regs()
             .al2_write_addr_trig()
@@ -397,7 +407,7 @@ where
         w.set_incr_read(true);
         w.set_incr_write(false);
         w.set_data_size(rp_pac::dma::vals::DataSize::SIZE_WORD);
-        w.set_treq_sel(rp_pac::dma::vals::TreqSel(0 * 8 + 2 as u8));
+        w.set_treq_sel(rp_pac::dma::vals::TreqSel::PIO0_TX2);
         w.set_irq_quiet(true);
         w.set_chain_to(oe_loop_ch.number());
         w.set_en(true);
@@ -408,10 +418,7 @@ where
             .regs()
             .read_addr()
             .write_value(buffer.delays.as_ptr() as u32);
-        oe_ch
-            .regs()
-            .trans_count()
-            .write_value(buffer.delays.len().try_into().unwrap());
+        set_transfer_count(&oe_ch, buffer.delays.len().try_into().unwrap());
         oe_ch
             .regs()
             .write_addr()
@@ -432,18 +439,11 @@ where
             .regs()
             .read_addr()
             .write_value(buffer.delaysptr.as_ptr() as u32);
-        oe_loop_ch
-            .regs()
-            .trans_count()
-            .write_value(buffer.delaysptr.len().try_into().unwrap());
+        set_transfer_count(&oe_loop_ch, buffer.delaysptr.len().try_into().unwrap());
         oe_loop_ch
             .regs()
             .al2_write_addr_trig()
             .write_value(oe_ch.regs().read_addr().as_ptr() as u32);
-        oe_loop_ch
-            .regs()
-            .al2_write_addr_trig()
-            .write_value(1342177408 as u32);
 
         data_sm.set_enable(true);
         row_sm.set_enable(true);
